@@ -1,0 +1,78 @@
+name: ${COMPOSE_PROJECT_NAME:-b2b-demo}
+x-service: &service
+  image: b2b-mvp-backend:0.1.0
+  build: ./backend
+  environment: &env
+    JWT_SECRET: ${JWT_SECRET:?use scripts/local.sh}
+    INTERNAL_SECRET: ${INTERNAL_SECRET:?use scripts/local.sh}
+    RABBIT_PASSWORD: ${RABBIT_PASSWORD:?use scripts/local.sh}
+    DEMO_DATA_ENABLED: "true"
+    LAB_ENABLED: "true"
+  depends_on:
+    postgres: {condition: service_healthy}
+    rabbitmq: {condition: service_healthy}
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+    interval: 5s
+    timeout: 3s
+    retries: 40
+  mem_limit: 1g
+services:
+  postgres:
+    image: postgres:18.6-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
+    environment:
+      POSTGRES_USER: b2b_root
+      POSTGRES_PASSWORD: ${ROOT_PASSWORD}
+      COMMERCIAL_APP_PASSWORD: ${COMMERCIAL_APP_PASSWORD}
+      CATALOG_APP_PASSWORD: ${CATALOG_APP_PASSWORD}
+      PAYMENT_APP_PASSWORD: ${PAYMENT_APP_PASSWORD}
+      COMMERCIAL_OWNER_PASSWORD: ${COMMERCIAL_OWNER_PASSWORD}
+      CATALOG_OWNER_PASSWORD: ${CATALOG_OWNER_PASSWORD}
+      PAYMENT_OWNER_PASSWORD: ${PAYMENT_OWNER_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql
+      - ./infra/init-db.sh:/docker-entrypoint-initdb.d/01-b2b.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "b2b_root", "-d", "commercial"]
+      interval: 3s
+      retries: 30
+    mem_limit: 1g
+  rabbitmq:
+    image: rabbitmq:4.2.6-management-alpine@sha256:5db3e0ab1ff589ed03b6d7fe5dcaef837b91379d8022be71a198ca63cf80a33d
+    environment:
+      RABBITMQ_DEFAULT_USER: b2b
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD}
+    volumes: ["broker:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      retries: 30
+    mem_limit: 768m
+  catalog:
+    <<: *service
+    environment: {<<: *env, SERVICE: catalog, APP_PASSWORD: "${CATALOG_APP_PASSWORD}", OWNER_PASSWORD: "${CATALOG_OWNER_PASSWORD}"}
+  payment:
+    <<: *service
+    environment: {<<: *env, SERVICE: payment, APP_PASSWORD: "${PAYMENT_APP_PASSWORD}", OWNER_PASSWORD: "${PAYMENT_OWNER_PASSWORD}"}
+  commercial:
+    <<: *service
+    environment: {<<: *env, SERVICE: commercial, APP_PASSWORD: "${COMMERCIAL_APP_PASSWORD}", OWNER_PASSWORD: "${COMMERCIAL_OWNER_PASSWORD}"}
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      catalog: {condition: service_healthy}
+      payment: {condition: service_healthy}
+  web:
+    build: ./frontend
+    image: b2b-mvp-web:0.1.0
+    ports: ["127.0.0.1:${HTTPS_PORT:-8443}:443"]
+    volumes: ["./.local/tls:/etc/nginx/tls:ro"]
+    depends_on:
+      commercial: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-qO-", "https://127.0.0.1/health"]
+      interval: 5s
+      retries: 20
+volumes:
+  database:
+  broker:
