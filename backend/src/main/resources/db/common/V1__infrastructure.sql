@@ -1,0 +1,10 @@
+CREATE TABLE audit(id bigserial PRIMARY KEY,created_at timestamptz NOT NULL DEFAULT now(),actor text NOT NULL,action text NOT NULL,entity_id text NOT NULL,before_data jsonb,after_data jsonb,correlation_id text NOT NULL);
+CREATE INDEX audit_entity ON audit(entity_id,id);
+CREATE INDEX audit_correlation ON audit(correlation_id,id);
+CREATE TABLE outbox(event_id text PRIMARY KEY,event_type text NOT NULL,aggregate_id text NOT NULL,aggregate_version bigint NOT NULL,correlation_id text NOT NULL,payload jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),published_at timestamptz,attempts int NOT NULL DEFAULT 0,lease_until timestamptz,next_attempt timestamptz NOT NULL DEFAULT now(),last_error text);
+CREATE INDEX outbox_pending ON outbox(next_attempt,created_at) WHERE published_at IS NULL;
+CREATE TABLE lab_faults(name text PRIMARY KEY,remaining int NOT NULL DEFAULT 0);
+CREATE TABLE inbox(event_id text PRIMARY KEY,payload jsonb NOT NULL,processed_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE deliveries(id bigserial PRIMARY KEY,event_id text NOT NULL,received_at timestamptz NOT NULL DEFAULT now(),redelivered boolean NOT NULL);
+CREATE TABLE message_errors(event_id text PRIMARY KEY,attempts int NOT NULL DEFAULT 0,error text);
+DO $$ BEGIN EXECUTE format('REVOKE UPDATE,DELETE,TRUNCATE ON audit FROM %I',current_database()||'_app'); END $$;
