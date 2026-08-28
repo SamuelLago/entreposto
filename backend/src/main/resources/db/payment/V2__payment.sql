@@ -1,0 +1,1 @@
+CREATE TABLE payments(id text PRIMARY KEY,amount_cents bigint NOT NULL CHECK(amount_cents>0),state text NOT NULL CHECK(state IN('APPROVED','DECLINED')),request_hash text NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
